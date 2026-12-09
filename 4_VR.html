@@ -1,0 +1,707 @@
+<!doctype html>
+<!--
+課題4：インタラクティブなVRワールド
+タイトル「ボルの迷路大脱出」
+
+
+生成AIを補助として利用し、コード構成と実装の支援を受けた。内容は自分で確認し、配置・色・文章を調整して完成させた。
+
+
+RobotExpressive.glb … Tomás Laulhé（CC0）/ three.js examples 収録モデル
+取得元: https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/RobotExpressive/RobotExpressive.glb
+
+
+A-Frame 1.5.0 + aframe-extras 7.5.0（animation-mixer）を使用。
+GitHub Pages にそのまま置ける単一HTMLとして作成。
+ロボットの操作は WASD／矢印キー（ワールド軸固定）。カメラはボルの南・上から見る固定方向の三人称視点。
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>課題4 VRワールド「ボルの迷路大脱出」</title>
+
+<!-- A-Frame 本体（課題指定のCDN） -->
+<script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+<!-- aframe-extras：animation-mixer を使うため -->
+<script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.5.0/dist/aframe-extras.min.js"></script>
+
+<style>
+:root{
+--ink:#eef2ff;
+--muted:#b9c4e6;
+--panel:rgba(8,12,32,.78);
+--panel-border:rgba(150,170,255,.28);
+--accent:#ffd93d;
+--accent2:#7dd3fc;
+--danger:#ff6b6b;
+}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0d1322;font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;color:var(--ink)}
+a-scene{width:100%;height:100%;display:block}
+
+/* ===== HUD：左上に固定表示 ===== */
+#hud{
+position:fixed;top:14px;left:14px;z-index:20;
+background:var(--panel);border:1px solid var(--panel-border);
+border-radius:14px;padding:12px 14px;max-width:min(340px,calc(100vw - 28px));
+backdrop-filter:blur(8px);
+box-shadow:0 10px 30px rgba(0,0,0,.35);
+}
+#hud .count{font-size:20px;font-weight:800;letter-spacing:.02em;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#hud .count span.num{color:var(--accent);font-variant-numeric:tabular-nums}
+#hud .count span.time{color:var(--accent2);font-variant-numeric:tabular-nums;font-size:17px}
+#message{
+margin-top:8px;font-size:14px;line-height:1.6;color:#fff;min-height:44px;
+background:rgba(255,255,255,.06);border-radius:10px;padding:8px 10px;
+}
+#hud .help{margin-top:8px;font-size:12px;line-height:1.7;color:var(--muted)}
+#hud .help b{color:var(--ink);font-weight:700}
+
+/* ===== ライトボタン：画面右下に常時表示 ===== */
+#actionPanel{
+position:fixed;right:12px;
+bottom:calc(12px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+z-index:25;display:flex;gap:8px;
+background:var(--panel);border:1px solid var(--panel-border);
+border-radius:14px;padding:8px;backdrop-filter:blur(8px);
+box-shadow:0 10px 30px rgba(0,0,0,.35);
+max-width:calc(100vw - 24px);
+}
+#actionPanel button{
+min-height:44px;padding:8px 14px;border-radius:10px;cursor:pointer;pointer-events:auto;
+border:1px solid var(--panel-border);background:rgba(255,255,255,.08);color:var(--ink);
+font-size:13px;font-weight:700;font-family:inherit;
+}
+#actionPanel button:active{transform:scale(.97)}
+
+/* ===== スタート画面 ===== */
+#startScreen{
+position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;
+background:radial-gradient(ellipse at 50% 30%, #22304f 0%, #0d1322 62%);
+padding:20px;
+}
+#startScreen.hidden{display:none}
+.start-card{
+width:min(620px,100%);text-align:center;
+background:rgba(10,15,30,.9);border:1px solid var(--panel-border);border-radius:20px;
+padding:28px 24px 24px;box-shadow:0 20px 60px rgba(0,0,0,.5);
+}
+.start-card .kicker{font-size:12px;letter-spacing:.18em;color:var(--accent2);font-weight:700}
+.start-card h1{margin:10px 0 6px;font-size:clamp(24px,5vw,36px);line-height:1.25}
+.start-card h1 .yellow{color:var(--accent)}
+.start-card .story{margin:14px auto 0;text-align:left;font-size:15px;line-height:1.9;color:#dbe4ff;max-width:520px}
+.start-card .story strong{color:#fff}
+.start-card .story .danger{color:var(--danger);font-weight:700}
+.controls-note{margin:16px auto 0;font-size:13px;line-height:1.8;color:var(--muted);background:rgba(255,255,255,.05);border-radius:12px;padding:10px 12px;text-align:left;max-width:520px}
+#startBtn{
+margin-top:20px;min-height:52px;padding:12px 28px;border:0;border-radius:999px;
+background:var(--accent);color:#1a1400;font-weight:900;font-size:17px;cursor:pointer;width:min(320px,100%);
+box-shadow:0 8px 24px rgba(255,217,61,.25);
+}
+#startBtn:active{transform:scale(.98)}
+.credit{margin-top:14px;font-size:11px;line-height:1.6;color:#8b96bd}
+
+/* ===== クリア画面 ===== */
+#clearOverlay{
+position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;
+background:rgba(4,6,18,.55);padding:20px;
+}
+#clearOverlay.show{display:flex}
+.clear-card{
+text-align:center;background:rgba(10,15,30,.94);border:1px solid rgba(255,217,61,.45);
+border-radius:20px;padding:26px 22px;width:min(480px,100%);box-shadow:0 20px 60px rgba(0,0,0,.55);
+}
+.clear-card .big{font-size:42px;font-weight:900;color:var(--accent);letter-spacing:.06em}
+.clear-card p{line-height:1.8;color:#dbe4ff;font-size:15px}
+.clear-card .record{font-size:22px;font-weight:800;color:var(--accent2);font-variant-numeric:tabular-nums}
+#againBtn{min-height:48px;padding:10px 22px;border-radius:999px;border:1px solid var(--panel-border);background:#fff;color:#111827;font-weight:800;cursor:pointer;font-size:15px}
+
+@media (max-width:520px){
+#hud{padding:10px 12px}
+#hud .count{font-size:18px}
+#message{font-size:13px;min-height:40px}
+#actionPanel button{font-size:12px;padding:8px 10px}
+}
+body{padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px))}
+button{min-height:44px}
+</style>
+</head>
+<body>
+
+<!-- スタート画面：ストーリー導入と操作説明を表示する -->
+<div id="startScreen" role="dialog" aria-label="スタート画面">
+<div class="start-card">
+<div class="kicker">課題4 ・ インタラクティブなVRワールド</div>
+<h1>ボルの<span class="yellow">迷路大脱出</span></h1>
+<p class="story">
+気がつくと、ロボットの<strong>「ボル」</strong>は見知らぬ迷路の中にいた。<br>
+出口の扉はロックされていて、開けるには<strong>カギが3つ</strong>必要だ。カギは迷路のどこかに落ちている。<br>
+カギを全部集めて扉を開け、迷路から脱出しよう。<br>
+ただし迷路には<span class="danger">見張りドローン</span>が巡回している。触れると入り口に戻されてしまうので、やり過ごして進もう。
+</p>
+<div class="controls-note">
+<b>あそびかた</b><br>
+移動： WASD / 矢印キー（W・↑＝奥、S・↓＝手前、A・←＝左、D・→＝右。斜め移動もできます）<br>
+カメラ： ボルの後方・上方から追いかける三人称視点（画面の上が奥）<br>
+カギ： ボルを近づけると自動で拾えます<br>
+ヘッドライト： Lキー / 右下のボタンで ON・OFF
+</div>
+<button id="startBtn" type="button">▶ スタート</button>
+<p class="credit">RobotExpressive.glb … Tomás Laulhé（CC0）/ three.js examples 収録モデル</p>
+</div>
+</div>
+
+<!-- HUD：カギの数・経過時間・メッセージ・操作説明を常時表示 -->
+<div id="hud" aria-live="polite">
+<div class="count"><span>🔑 カギ <span class="num" id="countText">0 / 3</span></span><span class="time" id="timeText">⏱ 0秒</span></div>
+<div id="message">カギを3つ集めて、出口の扉を開けよう。</div>
+<div class="help"><b>操作:</b> WASD / 矢印キーで移動 &nbsp; <b>L:</b> ヘッドライト</div>
+</div>
+
+<!-- ライトボタン：画面右下に常時表示 -->
+<div id="actionPanel" aria-label="ボルアクション">
+<button id="btnLight" type="button">💡 ヘッドライト ON</button>
+</div>
+
+<!-- クリア表示：ゴールに触れたときに出す -->
+<div id="clearOverlay" role="dialog" aria-label="クリア">
+<div class="clear-card">
+<div class="big">脱出成功！</div>
+<p>ボルは迷路から脱出できた！<br>カギ集めもドローンかわしもお見事だったよ。</p>
+<p class="record" id="recordText">記録 0.0秒</p>
+<button id="againBtn" type="button">もう一度あそぶ</button>
+</div>
+</div>
+
+<!-- VRシーン本体：薄暗い青灰色の空間＋霧で奥が見えにくい雰囲気にする -->
+<a-scene
+background="color: #141c2e"
+fog="type: linear; color: #141c2e; near: 9; far: 32"
+renderer="antialias: true"
+vr-mode-ui="enabled: true">
+
+<!-- アセット：ロボットのglbモデル -->
+<a-assets timeout="15000">
+<a-asset-item id="robotModel" src="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/RobotExpressive/RobotExpressive.glb"></a-asset-item>
+</a-assets>
+
+<!-- 環境光は控えめ（ヘッドライトが映える暗さにする） -->
+<a-entity light="type: ambient; color: #93a7cc; intensity: 0.38"></a-entity>
+<a-entity light="type: directional; color: #aebfff; intensity: 0.25" position="-6 12 4"></a-entity>
+
+<!-- 地面：グリッド感のある青灰色 -->
+<a-plane position="0 0 0" rotation="-90 0 0" width="80" height="80" color="#1c2436" material="roughness: 1"></a-plane>
+<a-plane position="0 0.01 0" rotation="-90 0 0" width="33" height="33" color="#27314a" material="roughness: 1"></a-plane>
+
+<!-- 迷路の壁・カギ・ドローンはJSでマップ配列から生成する -->
+<a-entity id="mazeRoot"></a-entity>
+<a-entity id="keysRoot"></a-entity>
+<a-entity id="dronesRoot"></a-entity>
+
+<!-- ゴール扉（JSでマップのG位置に合わせて位置を確定させる） -->
+<a-box id="door" position="12 1.5 10.5" width="3" height="3" depth="0.35"
+color="#8c2f2f" material="emissive: #ff3b30; emissiveIntensity: 0.35; roughness: 0.6"></a-box>
+<a-box position="10.35 1.6 10.5" width="0.3" height="3.2" depth="0.6" color="#39445e"></a-box>
+<a-box position="13.65 1.6 10.5" width="0.3" height="3.2" depth="0.6" color="#39445e"></a-box>
+<!-- ゴールの光る円（扉の向こう側） -->
+<a-circle id="goalCircle" position="12 0.04 12" rotation="-90 0 0" radius="1.15"
+color="#37e08b" material="emissive: #1fae5f; emissiveIntensity: 0.9; transparent: true; opacity: 0.9"></a-circle>
+<a-ring position="12 0.05 12" rotation="-90 0 0" radius-inner="1.15" radius-outer="1.4"
+color="#37e08b" material="emissive: #1fae5f; emissiveIntensity: 0.7"></a-ring>
+<a-entity light="type: point; color: #37e08b; intensity: 0.5; distance: 7" position="12 1.2 12"></a-entity>
+
+<!-- ロボット「ボル」：glbモデル、WASD／矢印キーで直接操作する -->
+<a-entity id="robot"
+gltf-model="#robotModel"
+position="-12 0 -12"
+rotation="0 0 0"
+scale="0.55 0.55 0.55"
+animation-mixer="clip: Idle; loop: repeat"></a-entity>
+<!-- スタート地点の目印 -->
+<a-circle position="-12 0.03 -12" rotation="-90 0 0" radius="1.1" color="#1a2338"></a-circle>
+
+<!-- ヘッドライト：スポットライト本体と、その照準ターゲット（JSでボルに追従させる） -->
+<a-entity id="headlight" light="type: spot; color: #fff2c4; intensity: 90; distance: 20; angle: 0.55; penumbra: 0.55; decay: 1.1; target: #lightTarget" position="-12 1.7 -12"></a-entity>
+<a-entity id="lightTarget" position="-12 0.4 -6"></a-entity>
+
+<!-- カメラ：ボルの後方・上方から追従する三人称視点 -->
+<a-entity id="camera" camera="active: true" position="-12 6.5 -3.5" rotation="-37 0 0" wasd-controls="enabled: false" look-controls="enabled: false"></a-entity>
+
+</a-scene>
+
+<script>
+// ============================================================
+// 課題4「ボルの迷路大脱出」メイン処理
+// 迷路に閉じ込められたロボット「ボル」を WASD／矢印キーで操作し、
+// カギを3つ集めて出口の扉を開け、脱出するゲーム。
+// インタラクションは全部で5つ：
+// 1) WASD／矢印キーでボルを移動させる（体の向きは移動方向を向く）
+// 2) カギに近づいて収集する
+// 3) 見張りドローンに触れるとスタート地点に戻される
+// 4) カギ3つで扉が開錠・スライドし、ゴールの円に触れるとクリア
+// 5) ヘッドライト（スポットライト）の ON/OFF 切替
+// ============================================================
+
+// ---- 迷路マップ：文字列配列で管理する ----
+// '#'=壁、'.'=通路、'S'=スタート、'G'=ゴール扉のマス、'K'=カギ
+var MAP = [
+"###########",
+"#S..#...K##",
+"#.#.#.###.#",
+"#.#.......#",
+"#.#####.#.#",
+"#...K.#...#",
+"###.#.###.#",
+"#...#...#.#",
+"#.#####.#.#",
+"#K.......G#",
+"###########"
+];
+var CELL = 3;               // 1マスの大きさ（通路幅3）
+var GRID = MAP.length;      // 11マス × 11マス ≒ 33 × 33 の広さ
+var HALF = GRID * CELL / 2; // 座標変換用（マップ中心が原点）
+
+var collected = 0;      // 集めたカギの数
+var started = false;    // スタートボタンを押したかどうか
+var cleared = false;    // クリアしたかどうか
+var doorOpen = false;   // 扉が開いたかどうか
+var doorMsgShown = false; // 「カギが足りない」を出しっぱなしにしないためのフラグ
+var lightOn = true;     // ヘッドライトの状態
+var startTime = 0;      // タイマー開始時刻
+var clearTime = 0;      // クリア時の経過秒数
+var audioCtx = null;
+
+var robotYaw = 180;     // ボルの向き（rotation.y、度）。開始時はカメラ側を背にして奥を向く
+var keys = {};          // 押されているキー
+var currentClip = 'Idle';
+var keyEls = [];        // カギ要素 {el, light, taken}
+var drones = [];        // ドローン {el, axis, fixed, min, max, pos, dir, speed}
+
+var START_POS = { x: -12, z: -12 }; // Sマスの中心（buildMazeで確定させる）
+var GOAL_POS  = { x: 12,  z: 12 };  // Gマスの中心（同上）
+var DOOR_POS  = { x: 12,  z: 10.5 }; // 扉の位置（Gマスの北の縁、同上）
+
+var countText = document.getElementById('countText');
+var timeText  = document.getElementById('timeText');
+var messageEl = document.getElementById('message');
+var clearOverlay = document.getElementById('clearOverlay');
+var robotEl = null;
+var doorEl = null;
+
+function showMessage(text) { messageEl.textContent = text; }
+function updateCount() { countText.textContent = collected + ' / 3'; }
+
+// マスの行列 → ワールド座標（中心）への変換
+function cellToWorld(col, row) {
+return { x: (col - (GRID - 1) / 2) * CELL, z: (row - (GRID - 1) / 2) * CELL };
+}
+// ワールド座標 → マスの行列への変換
+function worldToCell(x, z) {
+return { col: Math.floor((x + HALF) / CELL), row: Math.floor((z + HALF) / CELL) };
+}
+// そのマスが「立てない場所」かどうか（壁、または閉まっている扉のマス）
+function isBlockedCell(col, row) {
+if (col < 0 || row < 0 || col >= GRID || row >= GRID) return true;
+var ch = MAP[row].charAt(col);
+if (ch === '#') return true;
+if (ch === 'G' && !doorOpen) return true;
+return false;
+}
+// 半径 r の円が (x, z) に立てるか：四隅のマスで判定する
+var ROBOT_R = 0.45;
+function canStand(x, z) {
+var pts = [[x - ROBOT_R, z - ROBOT_R], [x + ROBOT_R, z - ROBOT_R], [x - ROBOT_R, z + ROBOT_R], [x + ROBOT_R, z + ROBOT_R]];
+for (var i = 0; i < pts.length; i++) {
+var c = worldToCell(pts[i][0], pts[i][1]);
+if (isBlockedCell(c.col, c.row)) return false;
+}
+return true;
+}
+
+// ---- 効果音（WebAudio） ----
+function ensureAudio() {
+if (!audioCtx) {
+try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; }
+}
+if (audioCtx && audioCtx.state === 'suspended') { audioCtx.resume(); }
+}
+function playTone(freq, dur, type, vol, when) {
+if (!audioCtx) return;
+var t = audioCtx.currentTime + (when || 0);
+var osc = audioCtx.createOscillator();
+var gain = audioCtx.createGain();
+osc.type = type || 'sine';
+osc.frequency.setValueAtTime(freq, t);
+gain.gain.setValueAtTime(0.0001, t);
+gain.gain.exponentialRampToValueAtTime(vol || 0.18, t + 0.02);
+gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+osc.connect(gain); gain.connect(audioCtx.destination);
+osc.start(t); osc.stop(t + dur + 0.05);
+}
+function sePickup() { playTone(988, 0.12, 'sine', 0.2, 0); playTone(1318, 0.18, 'sine', 0.18, 0.08); }
+function seCaught() { playTone(392, 0.16, 'square', 0.12, 0); playTone(311, 0.16, 'square', 0.12, 0.13); playTone(233, 0.26, 'square', 0.12, 0.26); }
+function seUnlock() { [523,659,784,1046].forEach(function(f,i){ playTone(f, 0.2, 'triangle', 0.2, i*0.1); }); }
+function seClear() { [523,659,784,1046,1318].forEach(function(f,i){ playTone(f, 0.26, 'triangle', 0.2, i*0.12); }); }
+function seClick() { playTone(620, 0.08, 'square', 0.08, 0); }
+
+// ---- 迷路をマップ配列から生成する ----
+function buildMaze() {
+var root = document.getElementById('mazeRoot');
+var keysRoot = document.getElementById('keysRoot');
+for (var row = 0; row < GRID; row++) {
+for (var col = 0; col < GRID; col++) {
+var ch = MAP[row].charAt(col);
+var w = cellToWorld(col, row);
+if (ch === '#') {
+// 壁：高さ2の箱を並べる
+var wall = document.createElement('a-box');
+wall.setAttribute('position', w.x + ' 1 ' + w.z);
+wall.setAttribute('width', CELL); wall.setAttribute('height', 2); wall.setAttribute('depth', CELL);
+wall.setAttribute('color', '#46536e');
+wall.setAttribute('material', 'roughness: 1');
+root.appendChild(wall);
+} else if (ch === 'S') {
+START_POS = { x: w.x, z: w.z };
+} else if (ch === 'G') {
+GOAL_POS = { x: w.x, z: w.z };
+DOOR_POS = { x: w.x, z: w.z - CELL / 2 };
+} else if (ch === 'K') {
+createKey(keysRoot, w.x, w.z);
+}
+}
+}
+// 扉とゴールをGマスの位置に合わせる
+doorEl = document.getElementById('door');
+doorEl.setAttribute('position', DOOR_POS.x + ' 1.5 ' + DOOR_POS.z);
+document.getElementById('goalCircle').setAttribute('position', GOAL_POS.x + ' 0.04 ' + GOAL_POS.z);
+}
+
+// ---- カギ：光る八面体＋回転・上下アニメーション＋足元の光 ----
+function createKey(root, x, z) {
+var key = document.createElement('a-octahedron');
+key.setAttribute('position', x + ' 1.1 ' + z);
+key.setAttribute('radius', '0.42');
+key.setAttribute('color', '#ffd93d');
+key.setAttribute('material', 'emissive: #ffaa00; emissiveIntensity: 1.3; roughness: 0.2; metalness: 0.1');
+key.setAttribute('animation__spin', 'property: rotation; to: 0 360 0; dur: 2400; easing: linear; loop: true');
+key.setAttribute('animation__bob', 'property: position; from: ' + x + ' 0.85 ' + z + '; to: ' + x + ' 1.35 ' + z + '; dur: 1300; dir: alternate; easing: easeInOutSine; loop: true');
+root.appendChild(key);
+var light = document.createElement('a-entity');
+light.setAttribute('position', x + ' 1.2 ' + z);
+light.setAttribute('light', 'type: point; color: #ffcc33; intensity: 0.7; distance: 6');
+root.appendChild(light);
+keyEls.push({ el: key, light: light, taken: false });
+}
+
+// ---- 見張りドローン：赤く光る球体＋リング、決まった経路を往復する ----
+function createDrones() {
+var root = document.getElementById('dronesRoot');
+// 経路の定義：axis='x' は左右往復、'z' は前後往復。fixed はもう一方の座標
+var defs = [
+{ axis: 'x', fixed: -6,  min: -6, max: 12, speed: 0.055 }, // 中段の横通路を巡回
+{ axis: 'z', fixed: -12, min: -6, max: 12, speed: 0.045 }  // 左端の縦通路を巡回
+];
+defs.forEach(function(d) {
+var g = document.createElement('a-entity');
+var body = document.createElement('a-sphere');
+body.setAttribute('radius', '0.34');
+body.setAttribute('color', '#ff5040');
+body.setAttribute('material', 'emissive: #ff2a1a; emissiveIntensity: 1.1; roughness: 0.3');
+g.appendChild(body);
+var ring = document.createElement('a-torus');
+ring.setAttribute('radius', '0.52'); ring.setAttribute('radius-tubular', '0.045');
+ring.setAttribute('rotation', '90 0 0');
+ring.setAttribute('color', '#ffb0a5');
+ring.setAttribute('material', 'emissive: #ff5040; emissiveIntensity: 0.7');
+ring.setAttribute('animation__spin', 'property: rotation; from: 90 0 0; to: 90 0 360; dur: 1600; easing: linear; loop: true');
+g.appendChild(ring);
+var light = document.createElement('a-entity');
+light.setAttribute('light', 'type: point; color: #ff4030; intensity: 0.8; distance: 6');
+g.appendChild(light);
+root.appendChild(g);
+var drone = { el: g, axis: d.axis, fixed: d.fixed, min: d.min, max: d.max, pos: d.min, dir: 1, speed: d.speed };
+drones.push(drone);
+placeDrone(drone);
+});
+}
+function placeDrone(d) {
+if (d.axis === 'x') d.el.setAttribute('position', d.pos + ' 1.25 ' + d.fixed);
+else d.el.setAttribute('position', d.fixed + ' 1.25 ' + d.pos);
+}
+function stepDrones() {
+drones.forEach(function(d) {
+d.pos += d.dir * d.speed;
+if (d.pos > d.max) { d.pos = d.max; d.dir = -1; }
+if (d.pos < d.min) { d.pos = d.min; d.dir = 1; }
+placeDrone(d);
+});
+}
+function dronePos(d) {
+return d.axis === 'x' ? { x: d.pos, z: d.fixed } : { x: d.fixed, z: d.pos };
+}
+
+// ---- 距離判定（XZ平面） ----
+function distanceXZ(a, b) {
+var dx = a.x - b.x; var dz = a.z - b.z;
+return Math.sqrt(dx * dx + dz * dz);
+}
+function angleDiff(target, current) {
+var d = (target - current) % 360;
+if (d > 180) d -= 360;
+if (d < -180) d += 360;
+return d;
+}
+
+// ---- 三人称カメラ：ボルの後方・上方から滑らかに追従する ----
+// カメラ方位は固定。W/↑は画面奥（-Z）、S/↓は手前（+Z）、A/←は左、D/→は右。
+function updateCameraFollow(snap) {
+if (!robotEl) return;
+var cam = document.getElementById('camera');
+if (!cam) return;
+
+// THREE.js の内部オブジェクトを直接操作せず、A-Frame の属性でカメラを更新する。
+// これなら読み込み直後でも安定し、環境によって THREE がグローバル公開されない問題も避けられる。
+var rp = robotEl.getAttribute('position');
+var targetX = rp.x;
+var targetY = rp.y + 6.5;
+var targetZ = rp.z + 8.5;
+var current = cam.getAttribute('position') || { x: targetX, y: targetY, z: targetZ };
+var t = snap ? 1 : 0.22;
+var camX = current.x + (targetX - current.x) * t;
+var camY = current.y + (targetY - current.y) * t;
+var camZ = current.z + (targetZ - current.z) * t;
+cam.setAttribute('position', camX + ' ' + camY + ' ' + camZ);
+
+// カメラをボルへ向ける。水平距離と高低差から俯角を計算する。
+var dx = rp.x - camX;
+var dy = (rp.y + 0.9) - camY;
+var dz = rp.z - camZ;
+var horizontal = Math.sqrt(dx * dx + dz * dz);
+var pitch = -Math.atan2(-dy, horizontal) * 180 / Math.PI;
+var yaw = Math.atan2(-dx, -dz) * 180 / Math.PI;
+cam.setAttribute('rotation', pitch + ' ' + yaw + ' 0');
+}
+
+// 移動の更新頻度（20fps）とは別に、カメラだけは毎フレーム滑らかに追従させる。
+function cameraFollowLoop() {
+  updateCameraFollow(false);
+  requestAnimationFrame(cameraFollowLoop);
+}
+
+// ---- ヘッドライトの追従：ライト本体と照準をボルの向きに合わせる ----
+function updateHeadlight() {
+if (!robotEl) return;
+var p = robotEl.getAttribute('position');
+var rad = robotYaw * Math.PI / 180;
+var fx = Math.sin(rad), fz = Math.cos(rad); // ボルの正面方向
+var hl = document.getElementById('headlight');
+var tg = document.getElementById('lightTarget');
+if (hl) hl.setAttribute('position', (p.x + fx * 0.3) + ' 1.7 ' + (p.z + fz * 0.3));
+if (tg) tg.setAttribute('position', (p.x + fx * 6) + ' 0.3 ' + (p.z + fz * 6));
+}
+function toggleLight() {
+lightOn = !lightOn;
+var hl = document.getElementById('headlight');
+if (hl) hl.setAttribute('light', 'type: spot; color: #fff2c4; intensity: ' + (lightOn ? '90' : '0') + '; distance: 20; angle: 0.55; penumbra: 0.55; decay: 1.1; target: #lightTarget');
+document.getElementById('btnLight').textContent = lightOn ? '💡 ヘッドライト ON' : '💡 ヘッドライト OFF';
+showMessage(lightOn ? 'ヘッドライトを点けた。' : 'ヘッドライトを消した。暗いから気をつけて。');
+}
+
+// ---- アニメーション切替 ----
+function setRobotClip(clip, loop, clamp) {
+if (!robotEl) return;
+currentClip = clip;
+robotEl.setAttribute('animation-mixer', 'clip: ' + clip + '; loop: ' + loop + (clamp ? '; clampWhenFinished: true' : ''));
+}
+function syncMoveAnim(moving) {
+var want = moving ? 'Walking' : 'Idle';
+if (currentClip !== want) setRobotClip(want, 'repeat');
+}
+
+// ---- キー入力 ----
+window.addEventListener('keydown', function(e) {
+keys[e.code] = true;
+if (['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].indexOf(e.code) >= 0) e.preventDefault();
+if (e.code === 'KeyL' && started && !cleared) { ensureAudio(); seClick(); toggleLight(); }
+});
+window.addEventListener('keyup', function(e) { keys[e.code] = false; });
+window.addEventListener('blur', function() { keys = {}; });
+function keyDown() {
+for (var i = 0; i < arguments.length; i++) { if (keys[arguments[i]]) return true; }
+return false;
+}
+
+// ============================================================
+// 移動処理（50msごと）
+// ワールド軸固定：W/↑ = 奥(-Z)、S/↓ = 手前(+Z)、A/← = 左(-X)、D/→ = 右(+X)
+// 壁との当たり判定は X と Z を分けて行うので、壁際を滑って進める
+// ============================================================
+function stepRobot() {
+stepDrones();
+if (!started || cleared || !robotEl) { updateHeadlight(); return; }
+
+var ix = (keyDown('KeyD','ArrowRight') ? 1 : 0) - (keyDown('KeyA','ArrowLeft') ? 1 : 0);
+var iz = (keyDown('KeyW','ArrowUp') ? 1 : 0) - (keyDown('KeyS','ArrowDown') ? 1 : 0);
+var p = robotEl.getAttribute('position');
+
+if (!ix && !iz) {
+syncMoveAnim(false);
+checkDroneHit(p);
+updateHeadlight();
+return;
+}
+var dx = ix, dz = -iz;
+var len = Math.sqrt(dx * dx + dz * dz);
+dx /= len; dz /= len; // 斜めでも速さが変わらないよう正規化
+
+// 体の向きを移動方向へ滑らかに回転させる
+var targetYaw = Math.atan2(dx, dz) * 180 / Math.PI;
+robotYaw += angleDiff(targetYaw, robotYaw) * 0.3;
+robotEl.setAttribute('rotation', '0 ' + robotYaw.toFixed(2) + ' 0');
+
+// 移動：X軸とZ軸を分けて当たり判定する
+var SPEED = 0.11;
+var nx = p.x + dx * SPEED;
+if (canStand(nx, p.z)) p.x = nx;
+var nz = p.z + dz * SPEED;
+if (canStand(p.x, nz)) p.z = nz;
+robotEl.setAttribute('position', p.x.toFixed(3) + ' 0 ' + p.z.toFixed(3));
+syncMoveAnim(true);
+
+checkDroneHit(p);
+updateHeadlight();
+}
+
+// ドローンに触れたらスタート地点に戻される（カギは保持）
+function checkDroneHit(rp) {
+for (var i = 0; i < drones.length; i++) {
+if (distanceXZ(rp, dronePos(drones[i])) < 1.0) {
+ensureAudio(); seCaught();
+robotEl.setAttribute('position', START_POS.x + ' 0 ' + START_POS.z);
+robotYaw = 180;
+robotEl.setAttribute('rotation', '0 180 0');
+keys = {};
+showMessage('ドローンに見つかった！ 入り口に戻されてしまった…（カギは持ったまま）');
+updateCameraFollow();
+return;
+}
+}
+}
+
+// ============================================================
+// 近接判定（100msごと）：カギ収集・扉・ゴール・タイマー表示
+// ============================================================
+function checkProximity() {
+if (!started || cleared || !robotEl) return;
+var rp = robotEl.getAttribute('position');
+
+// カギ：距離1.2未満で取得
+keyEls.forEach(function(k) {
+if (k.taken) return;
+var kp = k.el.getAttribute('position');
+if (distanceXZ(rp, kp) < 1.2) {
+k.taken = true;
+k.el.setAttribute('visible', false);
+k.light.setAttribute('light', 'type: point; color: #ffcc33; intensity: 0; distance: 6');
+collected++;
+updateCount();
+ensureAudio(); sePickup();
+if (collected < 3) {
+showMessage('カギを拾った！ あと ' + (3 - collected) + ' つ。');
+} else {
+unlockDoor();
+}
+}
+});
+
+// 扉の近く：カギ不足ならメッセージを出す
+if (!doorOpen) {
+if (distanceXZ(rp, DOOR_POS) < 2.4) {
+if (!doorMsgShown) {
+doorMsgShown = true;
+showMessage('扉はロックされている。カギがあと ' + (3 - collected) + ' つ必要だ。');
+}
+} else {
+doorMsgShown = false;
+}
+}
+
+// ゴール：開いた扉を通って光る円に触れたらクリア
+if (doorOpen && distanceXZ(rp, GOAL_POS) < 1.0) {
+gameClear();
+}
+
+// タイマー表示を更新する
+var elapsed = (Date.now() - startTime) / 1000;
+timeText.textContent = '⏱ ' + Math.floor(elapsed) + '秒';
+}
+
+// カギが3つ揃った：扉が緑に変わり、上にスライドして開く
+function unlockDoor() {
+ensureAudio(); seUnlock();
+showMessage('カギが3つそろった！ 出口の扉が開いた。扉を通って脱出しよう！');
+doorEl.setAttribute('color', '#2f8c57');
+doorEl.setAttribute('material', 'emissive: #2ee06f; emissiveIntensity: 0.5; roughness: 0.6');
+doorOpen = true; // 当たり判定上はここから通れる
+// 扉を上にスライドさせるアニメーション
+var y = 1.5;
+var timer = setInterval(function() {
+y += 0.09;
+if (y >= 4.4) { y = 4.4; clearInterval(timer); }
+doorEl.setAttribute('position', DOOR_POS.x + ' ' + y.toFixed(2) + ' ' + DOOR_POS.z);
+}, 50);
+}
+
+// クリア：経過時間を記録してクリア画面を出す
+function gameClear() {
+cleared = true;
+clearTime = (Date.now() - startTime) / 1000;
+keys = {};
+ensureAudio(); seClear();
+setRobotClip('Dance', 'repeat'); // 喜びのダンス
+timeText.textContent = '⏱ ' + Math.floor(clearTime) + '秒';
+document.getElementById('recordText').textContent = '記録 ' + clearTime.toFixed(1) + '秒';
+showMessage('脱出成功！ おつかれさま！');
+setTimeout(function() { clearOverlay.classList.add('show'); }, 900);
+}
+
+// ---- 初期化 ----
+window.addEventListener('load', function() {
+robotEl = document.getElementById('robot');
+buildMaze();
+createDrones();
+// スタート位置をSマスに合わせる
+robotEl.setAttribute('position', START_POS.x + ' 0 ' + START_POS.z);
+robotYaw = 180;
+robotEl.setAttribute('rotation', '0 180 0');
+updateCount();
+updateCameraFollow(true);
+cameraFollowLoop();
+updateHeadlight();
+
+document.getElementById('btnLight').addEventListener('click', function() {
+ensureAudio(); seClick(); toggleLight();
+});
+
+// 移動＋ドローンは50ms間隔、近接判定は100ms間隔で回す
+setInterval(stepRobot, 50);
+setInterval(checkProximity, 100);
+});
+
+// スタートボタン：導入を閉じてタイマー開始
+document.getElementById('startBtn').addEventListener('click', function() {
+ensureAudio(); seClick();
+started = true;
+startTime = Date.now();
+document.getElementById('startScreen').classList.add('hidden');
+showMessage('カギを3つ集めて、出口の扉を開けよう。ドローンには触れるな！');
+});
+document.getElementById('againBtn').addEventListener('click', function() {
+location.reload();
+});
+</script>
+</body>
+</html>
