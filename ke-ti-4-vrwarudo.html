@@ -1,0 +1,695 @@
+<!doctype html>
+<!--
+課題4：インタラクティブなVRワールド
+タイトル「星のかけらと止まったロボット」
+
+
+生成AI（Muse）を補助として利用し、コード構成と実装の支援を受けた。内容は自分で確認し、配置・色・文章を調整して完成させた。
+
+
+RobotExpressive.glb … Tomás Laulhé（CC0）/ three.js examples 収録モデル
+取得元: https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/RobotExpressive/RobotExpressive.glb
+
+
+A-Frame 1.5.0 + aframe-extras 7.5.0（animation-mixer / movement-controls）を使用。
+GitHub Pages にそのまま置ける単一HTMLとして作成。
+ロボットの操作は、課題15の「HUDボタンでglbロボットを操作する」方式を応用している。
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>課題4 VRワールド「星のかけらと止まったロボット」</title>
+
+<!-- A-Frame 本体（課題指定のCDN） -->
+<script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+<!-- aframe-extras：animation-mixer と movement-controls を使うため -->
+<script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.5.0/dist/aframe-extras.min.js"></script>
+
+<style>
+:root{
+--ink:#eef2ff;
+--muted:#b9c4e6;
+--panel:rgba(8,12,32,.78);
+--panel-border:rgba(150,170,255,.28);
+--accent:#ffd93d;
+--accent2:#7dd3fc;
+}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070b1d;font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;color:var(--ink)}
+/* A-Frameのキャンバスを画面いっぱいに */
+a-scene{width:100%;height:100%;display:block}
+
+/* ===== HUD：左上に固定表示 ===== */
+#hud{
+position:fixed;top:14px;left:14px;z-index:20;
+background:var(--panel);border:1px solid var(--panel-border);
+border-radius:14px;padding:12px 14px;max-width:min(340px,calc(100vw - 28px));
+backdrop-filter:blur(8px);
+box-shadow:0 10px 30px rgba(0,0,0,.35);
+}
+#hud .count{font-size:20px;font-weight:800;letter-spacing:.02em;display:flex;align-items:center;gap:8px}
+#hud .count span.num{color:var(--accent);font-variant-numeric:tabular-nums}
+#message{
+margin-top:8px;font-size:14px;line-height:1.6;color:#fff;min-height:44px;
+background:rgba(255,255,255,.06);border-radius:10px;padding:8px 10px;
+}
+#hud .help{margin-top:8px;font-size:12px;line-height:1.7;color:var(--muted)}
+#hud .help b{color:var(--ink);font-weight:700}
+
+/* ===== ロボット操作パネル：画面下部に常時表示（HTMLのHUDボタン） ===== */
+#controlPanel{
+position:fixed;left:50%;transform:translateX(-50%);
+bottom:calc(12px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+z-index:25;background:var(--panel);border:1px solid var(--panel-border);
+border-radius:16px;padding:10px 12px 12px;backdrop-filter:blur(8px);
+box-shadow:0 10px 30px rgba(0,0,0,.35);text-align:center;
+max-width:calc(100vw - 20px);
+}
+#controlPanel .cp-title{font-size:12px;font-weight:800;letter-spacing:.1em;color:var(--accent2)}
+#controlPanel .cp-row{display:flex;gap:8px;justify-content:center;margin-top:8px;flex-wrap:wrap}
+#controlPanel button{
+min-height:48px;padding:10px 14px;border-radius:12px;cursor:pointer;pointer-events:auto;
+border:1px solid var(--panel-border);background:rgba(255,255,255,.08);color:var(--ink);
+font-size:14px;font-weight:700;font-family:inherit;
+}
+#controlPanel button:active{transform:scale(.97)}
+#controlPanel button.main{background:var(--accent);color:#1a1400;border-color:transparent;min-width:136px}
+#controlPanel button.main.walking{background:#ff9f43}
+
+/* ===== スタート画面 ===== */
+#startScreen{
+position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;
+background:radial-gradient(ellipse at 50% 30%, #1b2758 0%, #070b1d 62%);
+padding:20px;
+}
+#startScreen.hidden{display:none}
+.start-card{
+width:min(620px,100%);text-align:center;
+background:rgba(10,14,36,.88);border:1px solid var(--panel-border);border-radius:20px;
+padding:28px 24px 24px;box-shadow:0 20px 60px rgba(0,0,0,.5);
+}
+.start-card .kicker{font-size:12px;letter-spacing:.18em;color:var(--accent2);font-weight:700}
+.start-card h1{margin:10px 0 6px;font-size:clamp(24px,5vw,36px);line-height:1.25}
+.start-card h1 .yellow{color:var(--accent)}
+.start-card .story{margin:14px auto 0;text-align:left;font-size:15px;line-height:1.9;color:#dbe4ff;max-width:520px}
+.start-card .story strong{color:#fff}
+.controls-note{margin:16px auto 0;font-size:13px;line-height:1.8;color:var(--muted);background:rgba(255,255,255,.05);border-radius:12px;padding:10px 12px;text-align:left;max-width:520px}
+#startBtn{
+margin-top:20px;min-height:52px;padding:12px 28px;border:0;border-radius:999px;
+background:var(--accent);color:#1a1400;font-weight:900;font-size:17px;cursor:pointer;width:min(320px,100%);
+box-shadow:0 8px 24px rgba(255,217,61,.25);
+}
+#startBtn:active{transform:scale(.98)}
+.credit{margin-top:14px;font-size:11px;line-height:1.6;color:#8b96bd}
+
+/* ===== クリア画面 ===== */
+#clearOverlay{
+position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;
+background:rgba(4,6,18,.55);padding:20px;
+}
+#clearOverlay.show{display:flex}
+.clear-card{
+text-align:center;background:rgba(10,14,36,.94);border:1px solid rgba(255,217,61,.45);
+border-radius:20px;padding:26px 22px;width:min(480px,100%);box-shadow:0 20px 60px rgba(0,0,0,.55);
+}
+.clear-card .big{font-size:42px;font-weight:900;color:var(--accent);letter-spacing:.06em}
+.clear-card p{line-height:1.8;color:#dbe4ff;font-size:15px}
+#againBtn{min-height:48px;padding:10px 22px;border-radius:999px;border:1px solid var(--panel-border);background:#fff;color:#111827;font-weight:800;cursor:pointer;font-size:15px}
+
+/* スマホ向け：HUDを少し小さく */
+@media (max-width:520px){
+#hud{padding:10px 12px}
+#hud .count{font-size:18px}
+#message{font-size:13px;min-height:40px}
+#controlPanel button{font-size:13px;padding:10px 10px}
+#controlPanel button.main{min-width:118px}
+}
+body{padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px))}
+button{min-height:44px}
+</style>
+</head>
+<body>
+
+<!-- スタート画面：ストーリー導入を表示する -->
+<div id="startScreen" role="dialog" aria-label="スタート画面">
+<div class="start-card">
+<div class="kicker">課題4 ・ インタラクティブなVRワールド</div>
+<h1>星のかけらと<br><span class="yellow">止まったロボット</span></h1>
+<p class="story">
+夜の広場で、ロボットの<strong>「ボル」</strong>が止まってしまった。<br>
+動力だった<strong>星のかけら</strong>が広場に散らばり、ボルは自分では動けない。<br>
+でも大丈夫。画面下の<strong>操作パネル</strong>から遠隔操作すれば、ボルを歩かせることができる。<br>
+ボルを操作して星のかけらを <strong>3つ</strong> 集めよう。全部集まれば、ボルは自分の力で動けるようになるはず。
+</p>
+<div class="controls-note">
+<b>あそびかた</b><br>
+ボルの操作： 画面下の操作パネル（前に歩く／止まる、左を向く、右を向く、ダンス、手を振る）<br>
+カメラ移動： WASD / 矢印キー、視点はマウスドラッグ（ボルを見ながら操作しよう）<br>
+クリック： 画面中央の ◎ を合わせてクリック（ランタンとボルが対象）<br>
+星のかけら： ボルを近づけると自動で拾えます
+</div>
+<button id="startBtn" type="button">▶ スタート</button>
+<p class="credit">RobotExpressive.glb … Tomás Laulhé（CC0）/ three.js examples 収録モデル</p>
+</div>
+</div>
+
+<!-- HUD：集めた数・メッセージ・操作説明を常時表示 -->
+<div id="hud" aria-live="polite">
+<div class="count">⭐ 星のかけら <span class="num" id="countText">0 / 3</span></div>
+<div id="message">操作パネルでボルを歩かせて、星のかけらを3つ集めよう。</div>
+<div class="help"><b>ボル:</b> 下の操作パネル &nbsp; <b>カメラ:</b> WASD / ドラッグ &nbsp; <b>クリック:</b> 中央の◎</div>
+</div>
+
+<!-- ロボット操作パネル：a-sceneの外のHTMLボタンでボルを遠隔操作する -->
+<div id="controlPanel" aria-label="ボル操作パネル">
+<div class="cp-title">🤖 ボル操作パネル</div>
+<div class="cp-row">
+<button id="btnTurnLeft" type="button">↺ 左を向く</button>
+<button id="btnWalk" type="button" class="main">▶ 前に歩く</button>
+<button id="btnTurnRight" type="button">右を向く ↻</button>
+</div>
+<div class="cp-row">
+<button id="btnDance" type="button">♪ ダンス</button>
+<button id="btnWave" type="button">✋ 手を振る</button>
+</div>
+</div>
+
+<!-- クリア表示：ボル復活後にクリックしたときに出す -->
+<div id="clearOverlay" role="dialog" aria-label="クリア">
+<div class="clear-card">
+<div class="big">クリア！</div>
+<p>ボルが自分の力で動けるようになった！<br>遠隔操作で助けてくれてありがとう。夜の広場に、また明かりと笑顔が戻ったよ。</p>
+<button id="againBtn" type="button">もう一度あそぶ</button>
+</div>
+</div>
+
+<!-- VRシーン本体 -->
+<a-scene
+background="color: #0a1128"
+fog="type: linear; color: #0a1128; near: 22; far: 55"
+renderer="antialias: true"
+vr-mode-ui="enabled: true">
+
+<!-- アセット：glbは直接URL指定でも良いが、読み込みを明示するためここに置く -->
+<a-assets timeout="15000">
+<!-- ロボット「ボル」：three.js examples の RobotExpressive（CC0） -->
+<a-asset-item id="robotModel" src="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/RobotExpressive/RobotExpressive.glb"></a-asset-item>
+</a-assets>
+
+<!-- 環境光と月明かり -->
+<a-entity light="type: ambient; color: #8899bb; intensity: 0.55"></a-entity>
+<a-entity light="type: directional; color: #cdd8ff; intensity: 0.7" position="-8 14 6"></a-entity>
+
+<!-- 月： emissiveで自ら光って見える球 -->
+<a-sphere id="moon" position="-14 16 -28" radius="2.2" color="#fff6c9"
+material="emissive: #ffedb0; emissiveIntensity: 0.9; roughness: 1"></a-sphere>
+<a-entity light="type: point; color: #ffeeb0; intensity: 0.5; distance: 40" position="-14 16 -28"></a-entity>
+
+<!-- JSで星を生成する入れ物 -->
+<a-entity id="starsRoot"></a-entity>
+<!-- JSで木を生成する入れ物 -->
+<a-entity id="treesRoot"></a-entity>
+
+<!-- 地面 -->
+<a-plane position="0 0 0" rotation="-90 0 0" width="60" height="60" color="#14261a" material="roughness: 1"></a-plane>
+<!-- 円形の広場（石畳イメージの円） -->
+<a-circle position="0 0.02 0" rotation="-90 0 0" radius="7" color="#3b4256" material="roughness: 0.95"></a-circle>
+<a-ring position="0 0.03 0" rotation="-90 0 0" radius-inner="6.7" radius-outer="7" color="#ffd93d" material="emissive: #554400; emissiveIntensity: 0.4"></a-ring>
+<!-- 広場への小道 -->
+<a-plane position="0 0.015 10.5" rotation="-90 0 0" width="3" height="7" color="#2e3446"></a-plane>
+
+<!-- 家2軒：箱＋円錐屋根のプリミティブで作る -->
+<!-- 家1（左奥） -->
+<a-entity position="-11 0 -10" rotation="0 28 0">
+<a-box position="0 1.4 0" width="4" height="2.8" depth="3.6" color="#5b4a3a" material="roughness: 0.9"></a-box>
+<a-cone position="0 3.7 0" radius-bottom="3.1" radius-top="0" height="1.9" color="#7a2e2e" radial-segments="4" rotation="0 45 0"></a-cone>
+<a-plane position="0.7 1.3 1.82" width="0.8" height="0.9" color="#ffdf7e" material="emissive: #ffbf2e; emissiveIntensity: 0.8"></a-plane>
+<a-box position="-0.9 0.9 1.81" width="0.9" height="1.8" depth="0.06" color="#2b1d12"></a-box>
+</a-entity>
+<!-- 家2（右奥） -->
+<a-entity position="11.5 0 -9" rotation="0 -24 0">
+<a-box position="0 1.3 0" width="3.6" height="2.6" depth="3.4" color="#44506b" material="roughness: 0.9"></a-box>
+<a-cone position="0 3.4 0" radius-bottom="2.9" radius-top="0" height="1.7" color="#24365e" radial-segments="4" rotation="0 45 0"></a-cone>
+<a-plane position="-0.6 1.25 1.72" width="0.75" height="0.85" color="#bfe8ff" material="emissive: #6ec6ff; emissiveIntensity: 0.55"></a-plane>
+<a-box position="0.9 0.85 1.71" width="0.85" height="1.7" depth="0.06" color="#101827"></a-box>
+</a-entity>
+
+<!-- フェンスっぽい低い柵（広場の雰囲気づくり） -->
+<a-box position="-7 0.35 7" width="0.18" height="0.7" depth="0.18" color="#4a3421"></a-box>
+<a-box position="-5.2 0.35 7.6" width="0.18" height="0.7" depth="0.18" color="#4a3421"></a-box>
+<a-box position="5.2 0.35 7.6" width="0.18" height="0.7" depth="0.18" color="#4a3421"></a-box>
+<a-box position="7 0.35 7" width="0.18" height="0.7" depth="0.18" color="#4a3421"></a-box>
+
+<!-- ランタン置き場（JSで中身を組み立てる） -->
+<a-entity id="lanternsRoot"></a-entity>
+
+<!-- 星のかけら ×3：八面体、発光、回転＋上下アニメーション -->
+<a-octahedron id="fragment1" class="fragment" position="-8.5 1.1 -4" radius="0.45"
+color="#ffd93d" material="emissive: #ffaa00; emissiveIntensity: 1.2; roughness: 0.2; metalness: 0.1"
+animation__spin="property: rotation; to: 0 360 0; dur: 2600; easing: linear; loop: true"
+animation__bob="property: position; from: -8.5 0.85 -4; to: -8.5 1.35 -4; dur: 1400; dir: alternate; easing: easeInOutSine; loop: true"></a-octahedron>
+<a-octahedron id="fragment2" class="fragment" position="9 1.1 -1.5" radius="0.45"
+color="#ffd93d" material="emissive: #ffaa00; emissiveIntensity: 1.2; roughness: 0.2; metalness: 0.1"
+animation__spin="property: rotation; to: 0 360 0; dur: 2400; easing: linear; loop: true"
+animation__bob="property: position; from: 9 0.85 -1.5; to: 9 1.35 -1.5; dur: 1200; dir: alternate; easing: easeInOutSine; loop: true"></a-octahedron>
+<a-octahedron id="fragment3" class="fragment" position="1.5 1.1 11" radius="0.45"
+color="#ffe97a" material="emissive: #ffaa00; emissiveIntensity: 1.2; roughness: 0.2; metalness: 0.1"
+animation__spin="property: rotation; to: 0 360 0; dur: 2800; easing: linear; loop: true"
+animation__bob="property: position; from: 1.5 0.85 11; to: 1.5 1.35 11; dur: 1600; dir: alternate; easing: easeInOutSine; loop: true"></a-octahedron>
+<!-- かけらの足元の光（見つけやすくする） -->
+<a-entity light="type: point; color: #ffcc33; intensity: 0.7; distance: 6" position="-8.5 1.2 -4"></a-entity>
+<a-entity light="type: point; color: #ffcc33; intensity: 0.7; distance: 6" position="9 1.2 -1.5"></a-entity>
+<a-entity light="type: point; color: #ffcc33; intensity: 0.7; distance: 6" position="1.5 1.2 11"></a-entity>
+
+<!-- ロボット「ボル」：glbモデル、操作パネルで遠隔操作する -->
+<a-text id="robotName" value="BOL" position="0 2.85 -5" align="center" color="#ffffff" width="6"
+material="transparent: true"></a-text>
+<a-text id="robotSpeech" value="" position="0 3.45 -5" align="center" color="#ffd93d" width="7" visible="false"></a-text>
+<a-entity id="robot" class="clickable"
+gltf-model="#robotModel"
+position="0 0 -5"
+rotation="0 0 0"
+scale="0.55 0.55 0.55"
+animation-mixer="clip: Idle; loop: repeat"></a-entity>
+<!-- ボルの足元の目印（スタート地点） -->
+<a-circle position="0 0.04 -5" rotation="-90 0 0" radius="1.1" color="#232a3d"></a-circle>
+
+<!-- カメラリグ：movement-controls で移動、look-controls で視点（ボルを見ながら操作する） -->
+<a-entity id="rig" movement-controls="fly: false; speed: 0.18; controls: keyboard,gamepad" position="0 0 9">
+<a-entity id="camera" camera position="0 1.6 0" look-controls="pointerLockEnabled: false">
+<!-- 中央カーソル：.clickable だけをクリック対象にする -->
+<a-cursor id="cursor"
+color="#ffffff"
+raycaster="objects:.clickable; far: 30"
+animation__click="property: scale; startEvents: click; from: 0.6 0.6 0.6; to: 1 1 1; dur: 180"
+geometry="primitive: ring; radiusInner: 0.012; radiusOuter: 0.022"
+material="color: #ffffff; shader: flat; opacity: 0.95"
+position="0 0 -1"></a-cursor>
+</a-entity>
+</a-entity>
+
+</a-scene>
+
+<script>
+// ============================================================
+// 課題4「星のかけらと止まったロボット」メイン処理
+// プレイヤーは歩かず、画面下の操作パネル（HUDボタン）で
+// ロボット「ボル」を遠隔操作して星のかけらを集める。
+// インタラクションは全部で4つ：
+// 1) 操作パネルでボルを歩かせる／止める・左を向く・右を向く
+// 2) ボルを星のかけらに近づける（isNear方式で自動収集）
+// 3) ランタンをクリック（点灯/消灯）
+// 4) ダンス／手を振るボタン（アニメーション再生）
+// ============================================================
+
+var collected = 0; // 集めた星のかけらの数
+var revived = false; // ボルが自分の力で動けるようになったかどうか
+var started = false; // スタートボタンを押したかどうか
+var audioCtx = null; // WebAudio用
+
+var walking = false; // ボルが歩行中かどうか
+var robotYaw = 0; // ボルの向き（rotation.y、度）
+var animBusy = false; // ダンス/手を振るのワンショット再生中かどうか
+var animTimer = null;
+
+var countText = document.getElementById('countText');
+var messageEl = document.getElementById('message');
+var clearOverlay = document.getElementById('clearOverlay');
+var robotEl = null;
+var fragmentEls = [];
+
+// メッセージ欄を更新する共通関数
+function showMessage(text) {
+messageEl.textContent = text;
+}
+function updateCount() {
+countText.textContent = collected + ' / 3';
+}
+
+// ---- WebAudioで簡単な効果音を出す ----
+function ensureAudio() {
+if (!audioCtx) {
+try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; }
+}
+if (audioCtx && audioCtx.state === 'suspended') { audioCtx.resume(); }
+}
+function playTone(freq, dur, type, vol, when) {
+if (!audioCtx) return;
+var t = audioCtx.currentTime + (when || 0);
+var osc = audioCtx.createOscillator();
+var gain = audioCtx.createGain();
+osc.type = type || 'sine';
+osc.frequency.setValueAtTime(freq, t);
+gain.gain.setValueAtTime(0.0001, t);
+gain.gain.exponentialRampToValueAtTime(vol || 0.18, t + 0.02);
+gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+osc.connect(gain); gain.connect(audioCtx.destination);
+osc.start(t); osc.stop(t + dur + 0.05);
+}
+function sePickup() { playTone(880, 0.14, 'sine', 0.2, 0); playTone(1318, 0.2, 'sine', 0.18, 0.09); }
+function seRevive() { [523,659,784,1046].forEach(function(f,i){ playTone(f, 0.22, 'triangle', 0.2, i*0.11); }); }
+function seClick() { playTone(620, 0.08, 'square', 0.08, 0); }
+function seWave() { playTone(784, 0.16, 'sine', 0.18, 0); playTone(988, 0.22, 'sine', 0.18, 0.12); }
+
+// ---- 星空をJSで生成する（約90個） ----
+function createStars() {
+var root = document.getElementById('starsRoot');
+for (var i = 0; i < 90; i++) {
+var star = document.createElement('a-sphere');
+// 空のドーム状にランダム配置する
+var angle = Math.random() * Math.PI * 2;
+var radius = 34 + Math.random() * 10;
+var x = Math.cos(angle) * radius;
+var z = Math.sin(angle) * radius - 6;
+var y = 9 + Math.random() * 20;
+var s = 0.06 + Math.random() * 0.12;
+star.setAttribute('position', x.toFixed(2) + ' ' + y.toFixed(2) + ' ' + z.toFixed(2));
+star.setAttribute('radius', s.toFixed(2));
+var warm = Math.random() > 0.7;
+star.setAttribute('color', warm ? '#ffe9a8' : '#ffffff');
+star.setAttribute('material', 'emissive: ' + (warm ? '#ffdf7e' : '#cfe4ff') + '; emissiveIntensity: 1; shader: flat');
+root.appendChild(star);
+}
+}
+
+// ---- 木をJSで生成する（幹＋葉） ----
+function createTrees() {
+var root = document.getElementById('treesRoot');
+// 広場と小道を避けた配置リスト
+var spots = [
+[-15,-3],[15,-4],[-13,5],[14,6],[-6,-13],[7,-14],
+[-16,11],[16,12],[-4,15],[6,15],[-18,-11],[18,-12]
+];
+spots.forEach(function(p, idx) {
+var tree = document.createElement('a-entity');
+tree.setAttribute('position', p[0] + ' 0 ' + p[1]);
+var h = 0.9 + (idx % 3) * 0.18; // 少しずつ高さを変える
+var trunk = document.createElement('a-cylinder');
+trunk.setAttribute('position', '0 ' + (0.7*h) + ' 0');
+trunk.setAttribute('radius', '0.18');
+trunk.setAttribute('height', (1.4*h).toFixed(2));
+trunk.setAttribute('color', '#4a3421');
+tree.appendChild(trunk);
+// 葉は円錐を2段重ねて松っぽくする
+for (var k = 0; k < 2; k++) {
+var leaf = document.createElement('a-cone');
+leaf.setAttribute('position', '0 ' + (1.7*h + k*0.85*h) + ' 0');
+leaf.setAttribute('radius-bottom', (1.25 - k*0.32).toFixed(2));
+leaf.setAttribute('height', (1.7*h).toFixed(2));
+leaf.setAttribute('color', k === 0 ? '#1f4d2e' : '#276239');
+leaf.setAttribute('material', 'roughness: 1');
+tree.appendChild(leaf);
+}
+root.appendChild(tree);
+});
+}
+
+// ---- ランタンを作る（クリックで点灯/消灯） ----
+var lanternState = {}; // id -> 点灯中かどうか
+function createLanterns() {
+var root = document.getElementById('lanternsRoot');
+var positions = [[-4.2,-1.5],[4.2,-1.5],[-3.2,5.2],[3.2,5.2]];
+positions.forEach(function(p, i) {
+var id = 'lantern' + i;
+lanternState[id] = true; // 最初は点灯
+var g = document.createElement('a-entity');
+g.setAttribute('position', p[0] + ' 0 ' + p[1]);
+
+var pole = document.createElement('a-cylinder');
+pole.setAttribute('position', '0 0.85 0');
+pole.setAttribute('radius', '0.07');
+pole.setAttribute('height', '1.7');
+pole.setAttribute('color', '#1f2433');
+g.appendChild(pole);
+
+// 光る部分：ここを.clickable にしてクリックを受ける
+var lamp = document.createElement('a-box');
+lamp.setAttribute('id', id);
+lamp.setAttribute('class', 'clickable lantern-lamp');
+lamp.setAttribute('position', '0 1.85 0');
+lamp.setAttribute('width', '0.42'); lamp.setAttribute('height', '0.5'); lamp.setAttribute('depth', '0.42');
+lamp.setAttribute('color', '#ffdf8a');
+lamp.setAttribute('material', 'emissive: #ffb52e; emissiveIntensity: 1.1; roughness: 0.4');
+g.appendChild(lamp);
+
+var cap = document.createElement('a-cone');
+cap.setAttribute('position', '0 2.22 0');
+cap.setAttribute('radius-bottom', '0.38'); cap.setAttribute('height', '0.28');
+cap.setAttribute('color', '#1f2433');
+g.appendChild(cap);
+
+var light = document.createElement('a-entity');
+light.setAttribute('id', id + '-light');
+light.setAttribute('position', '0 1.85 0');
+light.setAttribute('light', 'type: point; color: #ffb52e; intensity: 0.9; distance: 9; decay: 1.6');
+g.appendChild(light);
+
+root.appendChild(g);
+
+// クリックイベントは少し遅らせて付ける（要素生成直後のため）
+setTimeout(function() {
+var el = document.getElementById(id);
+if (!el) return;
+el.addEventListener('click', function() {
+ensureAudio(); seClick();
+toggleLantern(id);
+});
+}, 0);
+});
+}
+function toggleLantern(id) {
+var lamp = document.getElementById(id);
+var light = document.getElementById(id + '-light');
+if (!lamp || !light) return;
+lanternState[id] = !lanternState[id];
+var on = lanternState[id];
+// point light の intensity と emissive を切り替える
+light.setAttribute('light', 'type: point; color: #ffb52e; intensity: ' + (on ? '0.9' : '0') + '; distance: 9; decay: 1.6');
+lamp.setAttribute('material', 'emissive: #ffb52e; emissiveIntensity: ' + (on ? '1.1' : '0.02') + '; roughness: 0.4');
+lamp.setAttribute('color', on ? '#ffdf8a' : '#5a5f6e');
+showMessage(on ? 'ランタンを点けた。広場が明るくなった。' : 'ランタンを消した。星明かりだけになった。');
+}
+
+// ---- 距離判定（isNear方式）：2点間の距離を返す ----
+function distanceXZ(a, b) {
+var dx = a.x - b.x; var dz = a.z - b.z;
+return Math.sqrt(dx*dx + dz*dz);
+}
+function getEntityPos(el) {
+if (!el || !el.object3D) return {x:999, z:999};
+// アニメーションで position が変わる要素にも対応するため attribute も見る
+var p = el.getAttribute('position');
+if (p) return p;
+return el.object3D.position;
+}
+
+// カメラの移動範囲を ±18 にクランプする
+function clampRig() {
+var rig = document.getElementById('rig');
+if (!rig || !rig.object3D) return;
+var pos = rig.object3D.position;
+if (pos.x > 18) pos.x = 18;
+if (pos.x < -18) pos.x = -18;
+if (pos.z > 18) pos.z = 18;
+if (pos.z < -18) pos.z = -18;
+if (pos.y !== 0) pos.y = 0;
+}
+
+// ============================================================
+// ロボット操作パネル（HUDボタンでボルを遠隔操作する）
+// ============================================================
+function baseClip() { return walking ? 'Walking' : 'Idle'; }
+function setRobotClip(clip, loop, clamp) {
+if (!robotEl) return;
+robotEl.setAttribute('animation-mixer', 'clip: ' + clip + '; loop: ' + loop + (clamp ? '; clampWhenFinished: true' : ''));
+}
+function restoreBaseAnim() {
+animBusy = false;
+setRobotClip(baseClip(), 'repeat');
+}
+function setWalkButton() {
+var btn = document.getElementById('btnWalk');
+btn.textContent = walking ? '■ 止まる' : '▶ 前に歩く';
+btn.classList.toggle('walking', walking);
+}
+
+// 「前に歩く／止まる」トグル：歩行中は Walking、停止で Idle
+function toggleWalk() {
+ensureAudio(); seClick();
+if (animTimer) { clearTimeout(animTimer); animTimer = null; }
+animBusy = false;
+walking = !walking;
+setWalkButton();
+setRobotClip(baseClip(), 'repeat');
+showMessage(walking ? 'ボルが歩き出した。向きは「左を向く／右を向く」で変えられるよ。' : 'ボルが止まった。');
+}
+// 「左を向く」「右を向く」：rotation.y を30度ずつ回転
+function turnRobot(delta) {
+ensureAudio(); seClick();
+robotYaw += delta;
+if (robotEl) robotEl.setAttribute('rotation', '0 ' + robotYaw + ' 0');
+}
+// 「ダンス」：Danceを数秒再生して元の状態に戻る
+function danceRobot() {
+ensureAudio(); seClick();
+if (animTimer) clearTimeout(animTimer);
+animBusy = true;
+setRobotClip('Dance', 'repeat');
+showMessage(revived ? 'ボルがうれしそうに踊った！' : '遠隔操作でボルが踊った！');
+animTimer = setTimeout(restoreBaseAnim, 3000);
+}
+// 「手を振る」：Waveを再生する
+function waveRobot() {
+ensureAudio(); seWave();
+if (animTimer) clearTimeout(animTimer);
+animBusy = true;
+setRobotClip('Wave', 'once', true);
+var speech = document.getElementById('robotSpeech');
+speech.setAttribute('value', 'やあ！');
+speech.setAttribute('visible', true);
+setTimeout(function(){ if (!revived) speech.setAttribute('visible', false); }, 2000);
+showMessage('ボルが手を振った。');
+animTimer = setTimeout(restoreBaseAnim, 1600);
+}
+
+// 歩行処理：50msごとに、歩行中ならボルを向いている方向へ少しずつ進める
+function stepRobot() {
+if (!started || !walking || animBusy || !robotEl) return;
+var p = robotEl.getAttribute('position');
+var rad = robotYaw * Math.PI / 180;
+// ボルの正面方向（rotation.y=0 のとき +Z 方向）へ進める
+var nx = p.x + Math.sin(rad) * 0.09;
+var nz = p.z + Math.cos(rad) * 0.09;
+// 広場の範囲（±17）でクランプする
+if (nx > 17) nx = 17; if (nx < -17) nx = -17;
+if (nz > 17) nz = 17; if (nz < -17) nz = -17;
+robotEl.setAttribute('position', nx.toFixed(3) + ' 0 ' + nz.toFixed(3));
+}
+
+// 名前とセリフはボルの頭上に追従させる
+function followRobotLabels() {
+if (!robotEl) return;
+var p = robotEl.getAttribute('position');
+var name = document.getElementById('robotName');
+var speech = document.getElementById('robotSpeech');
+if (name) name.setAttribute('position', p.x + ' 2.85 ' + p.z);
+if (speech) speech.setAttribute('position', p.x + ' 3.45 ' + p.z);
+}
+
+// ボルと星のかけらの近接判定（100msごと、isNear方式）
+function checkRobotProximity() {
+if (!started || !robotEl) return;
+clampRig();
+followRobotLabels();
+var rp = getEntityPos(robotEl);
+
+// 星のかけら：ボルとの距離1.5未満で自動で拾う
+fragmentEls.forEach(function(el) {
+if (!el || el.getAttribute('visible') === false || el.dataset.collected === '1') return;
+var fp = getEntityPos(el);
+if (distanceXZ(rp, fp) < 1.5) {
+el.dataset.collected = '1';
+el.setAttribute('visible', false);
+collected++;
+updateCount();
+ensureAudio(); sePickup();
+if (collected < 3) {
+showMessage('ボルが星のかけらを拾った！ あと ' + (3 - collected) + ' つ。操作して広場を探そう。');
+} else {
+reviveRobot();
+}
+}
+});
+}
+
+// かけらを3つ集めたときの復活イベント
+function reviveRobot() {
+revived = true;
+if (animTimer) { clearTimeout(animTimer); animTimer = null; }
+animBusy = false;
+walking = false;
+setWalkButton();
+ensureAudio(); seRevive();
+// 自分の力で動けるようになった喜びを Dance で表す
+setRobotClip('Dance', 'repeat');
+var speech = document.getElementById('robotSpeech');
+speech.setAttribute('value', 'ありがとう！ うごけるよ！');
+speech.setAttribute('visible', true);
+showMessage('星のかけらが3つそろった！ ボルが自分の力で動けるようになった。ボルをクリックして話しかけてみよう。');
+// しばらくしたらセリフを消す
+setTimeout(function(){ speech.setAttribute('visible', false); }, 5000);
+}
+
+// ロボットのクリック処理（復活後に話しかけるとクリア表示）
+function setupRobotClick() {
+robotEl = document.getElementById('robot');
+if (!robotEl) return;
+robotEl.addEventListener('click', function() {
+ensureAudio();
+var speech = document.getElementById('robotSpeech');
+if (!revived) {
+seClick();
+showMessage('ボルは自分では動けない…。画面下の操作パネルで歩かせてあげよう。');
+speech.setAttribute('value', '.........');
+speech.setAttribute('visible', true);
+setTimeout(function(){ if (!revived) speech.setAttribute('visible', false); }, 2200);
+return;
+}
+// 復活後：Waveアニメーション＋セリフ＋クリア表示
+seWave();
+if (animTimer) { clearTimeout(animTimer); animTimer = null; }
+animBusy = false;
+robotEl.setAttribute('animation-mixer', 'clip: Wave; loop: once; clampWhenFinished: true');
+speech.setAttribute('value', 'やあ！ ぼくはボル！ ありがとう！');
+speech.setAttribute('color', '#ffd93d');
+speech.setAttribute('visible', true);
+showMessage('ボル「やあ！ 星のかけらをありがとう！」');
+setTimeout(function() {
+clearOverlay.classList.add('show');
+// クリア後も踊りに戻す
+setRobotClip('Dance', 'repeat');
+}, 1400);
+});
+}
+
+// ---- 初期化 ----
+window.addEventListener('load', function() {
+createStars();
+createTrees();
+createLanterns();
+fragmentEls = [
+document.getElementById('fragment1'),
+document.getElementById('fragment2'),
+document.getElementById('fragment3')
+];
+setupRobotClick();
+updateCount();
+
+// 操作パネルのボタンに処理を割り当てる
+document.getElementById('btnWalk').addEventListener('click', toggleWalk);
+document.getElementById('btnTurnLeft').addEventListener('click', function(){ turnRobot(30); });
+document.getElementById('btnTurnRight').addEventListener('click', function(){ turnRobot(-30); });
+document.getElementById('btnDance').addEventListener('click', danceRobot);
+document.getElementById('btnWave').addEventListener('click', waveRobot);
+
+// 歩行処理は50ms間隔、近接判定は100ms間隔で回す
+setInterval(stepRobot, 50);
+setInterval(checkRobotProximity, 100);
+});
+
+// スタートボタン：導入を閉じて操作開始、AudioContextもここで用意する
+document.getElementById('startBtn').addEventListener('click', function() {
+ensureAudio(); seClick();
+started = true;
+document.getElementById('startScreen').classList.add('hidden');
+showMessage('操作パネルでボルを歩かせて、星のかけらを3つ集めよう。');
+});
+document.getElementById('againBtn').addEventListener('click', function() {
+location.reload();
+});
+</script>
+</body>
+</html>
